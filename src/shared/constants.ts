@@ -98,8 +98,18 @@ export function getDefaultNotificationSettings(): NotificationSettings {
   return {
     enabled: true,
     agentTaskComplete: true,
+    agentNeedsInput: true,
     terminalBell: false,
-    suppressWhenFocused: true
+    suppressWhenFocused: true,
+    externalEnabled: false,
+    externalTaskComplete: true,
+    externalNeedsInput: true,
+    telegramEnabled: false,
+    telegramBotToken: '',
+    telegramChatId: '',
+    pushoverEnabled: false,
+    pushoverAppToken: '',
+    pushoverUserKey: ''
   }
 }
 

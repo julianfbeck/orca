@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { GlobalSettings } from '../../shared/types'
+import { getDefaultNotificationSettings } from '../../shared/constants'
 
 const testState = { userDataDir: '', fakeHomeDir: '' }
 
@@ -67,12 +68,7 @@ function createSettings(overrides: Partial<GlobalSettings> = {}): GlobalSettings
     showAgentDashboard: true,
     showTaskProviderIcons: true,
     diffDefaultView: 'inline',
-    notifications: {
-      enabled: true,
-      agentTaskComplete: true,
-      terminalBell: false,
-      suppressWhenFocused: true
-    },
+    notifications: getDefaultNotificationSettings(),
     promptCacheTimerEnabled: false,
     promptCacheTtlMs: 300_000,
     codexManagedAccounts: [],

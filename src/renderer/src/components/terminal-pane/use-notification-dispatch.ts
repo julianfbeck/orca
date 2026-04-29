@@ -11,9 +11,17 @@ import { getRepoMapFromState, getWorktreeMapFromState } from '@/store/selectors'
  */
 export function useNotificationDispatch(
   worktreeId: string
-): (event: { source: 'terminal-bell' | 'agent-task-complete'; terminalTitle?: string }) => void {
+): (event: {
+  source: 'terminal-bell' | 'agent-task-complete' | 'agent-needs-input'
+  terminalTitle?: string
+  detail?: string
+}) => void {
   return useCallback(
-    (event: { source: 'terminal-bell' | 'agent-task-complete'; terminalTitle?: string }) => {
+    (event: {
+      source: 'terminal-bell' | 'agent-task-complete' | 'agent-needs-input'
+      terminalTitle?: string
+      detail?: string
+    }) => {
       const state = useAppStore.getState()
 
       // Why: shutdownWorktreeTerminals clears ptyIdsByTabId synchronously
@@ -43,6 +51,7 @@ export function useNotificationDispatch(
         repoLabel: repo?.displayName,
         worktreeLabel: worktree?.displayName || worktree?.branch || worktreeId,
         terminalTitle: event.terminalTitle,
+        detail: event.detail,
         isActiveWorktree: state.activeWorktreeId === worktreeId
       })
     },

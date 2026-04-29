@@ -98,8 +98,9 @@ type UseTerminalPaneLifecycleDeps = {
   clearWorktreeUnread: (worktreeId: string) => void
   clearTerminalTabUnread: (tabId: string) => void
   dispatchNotification: (event: {
-    source: 'terminal-bell' | 'agent-task-complete'
+    source: 'terminal-bell' | 'agent-task-complete' | 'agent-needs-input'
     terminalTitle?: string
+    detail?: string
   }) => void
   setCacheTimerStartedAt: (key: string, ts: number | null) => void
   syncPanePtyLayoutBinding: (paneId: number, ptyId: string | null) => void

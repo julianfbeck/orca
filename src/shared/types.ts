@@ -715,8 +715,18 @@ export type UpdateStatus =
 export type NotificationSettings = {
   enabled: boolean
   agentTaskComplete: boolean
+  agentNeedsInput: boolean
   terminalBell: boolean
   suppressWhenFocused: boolean
+  externalEnabled: boolean
+  externalTaskComplete: boolean
+  externalNeedsInput: boolean
+  telegramEnabled: boolean
+  telegramBotToken: string
+  telegramChatId: string
+  pushoverEnabled: boolean
+  pushoverAppToken: string
+  pushoverUserKey: string
 }
 
 export type CodexManagedAccount = {
@@ -1035,7 +1045,11 @@ export type GhosttyImportPreview = {
   error?: string
 }
 
-export type NotificationEventSource = 'agent-task-complete' | 'terminal-bell' | 'test'
+export type NotificationEventSource =
+  | 'agent-task-complete'
+  | 'agent-needs-input'
+  | 'terminal-bell'
+  | 'test'
 
 export type NotificationDispatchRequest = {
   source: NotificationEventSource
@@ -1043,13 +1057,21 @@ export type NotificationDispatchRequest = {
   repoLabel?: string
   worktreeLabel?: string
   terminalTitle?: string
+  detail?: string
   isActiveWorktree?: boolean
 }
 
 export type NotificationDispatchResult = {
   delivered: boolean
   /** Present when delivered is false. Tells the caller why delivery was skipped. */
-  reason?: 'disabled' | 'source-disabled' | 'suppressed-focus' | 'cooldown' | 'not-supported'
+  reason?:
+    | 'disabled'
+    | 'source-disabled'
+    | 'suppressed-focus'
+    | 'cooldown'
+    | 'not-supported'
+    | 'no-provider'
+    | 'delivery-failed'
 }
 
 export type WorktreeCardProperty = 'status' | 'unread' | 'ci' | 'issue' | 'pr' | 'comment'

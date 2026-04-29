@@ -30,8 +30,9 @@ export type PtyConnectionDeps = {
   // shared/types.ts keeps a wider NotificationEventSource union because the
   // main process can also emit `'test'` from the settings-pane button.
   dispatchNotification: (event: {
-    source: 'terminal-bell' | 'agent-task-complete'
+    source: 'terminal-bell' | 'agent-task-complete' | 'agent-needs-input'
     terminalTitle?: string
+    detail?: string
   }) => void
   setCacheTimerStartedAt: (key: string, ts: number | null) => void
   syncPanePtyLayoutBinding: (paneId: number, ptyId: string | null) => void

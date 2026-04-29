@@ -19,7 +19,7 @@ import {
 import { recordPendingDaemonTransitionNotice, setAppRuntimeFlags } from './ipc/app'
 import { closeAllWatchers } from './ipc/filesystem-watcher'
 import { registerCoreHandlers } from './ipc/register-core-handlers'
-import { triggerStartupNotificationRegistration } from './ipc/notifications'
+import { dispatchNotification, triggerStartupNotificationRegistration } from './ipc/notifications'
 import { OrcaRuntimeService } from './runtime/orca-runtime'
 import { OrcaRuntimeRpcServer } from './runtime/runtime-rpc'
 import { registerAppMenu } from './menu/register-app-menu'
@@ -49,6 +49,8 @@ import { cursorHookService } from './cursor/hook-service'
 import { getPtyIdForPaneKey, registerPaneKeyTeardownListener } from './ipc/pty'
 import { AgentBrowserBridge } from './browser/agent-browser-bridge'
 import { browserManager } from './browser/browser-manager'
+import { basename } from 'path'
+import type { AgentStatusState, ParsedAgentStatusPayload } from '../shared/agent-status-types'
 
 let mainWindow: BrowserWindow | null = null
 /** Whether a manual app.quit() (Cmd+Q, etc.) is in progress. Shared with the
@@ -203,6 +205,7 @@ function openMainWindow(): BrowserWindow {
     if (mainWindow?.isDestroyed()) {
       return
     }
+    dispatchAgentHookNotification(paneKey, worktreeId, payload)
     // Why: only forward status events to the renderer when the user has
     // opted into the experimental dashboard. Reading the current setting
     // here (rather than a module-level snapshot) lets the gate flip live
@@ -231,6 +234,101 @@ function openMainWindow(): BrowserWindow {
   return window
 }
 
+function dispatchAgentHookNotification(
+  paneKey: string,
+  worktreeId: string | undefined,
+  payload: ParsedAgentStatusPayload
+): void {
+  const notificationStore = store
+  if (!notificationStore) {
+    return
+  }
+
+  const previousState = lastNotifiedAgentHookStateByPaneKey.get(paneKey)
+  if (previousState === payload.state) {
+    return
+  }
+  lastNotifiedAgentHookStateByPaneKey.set(paneKey, payload.state)
+
+  const source =
+    payload.state === 'done'
+      ? 'agent-task-complete'
+      : payload.state === 'blocked' || payload.state === 'waiting'
+        ? 'agent-needs-input'
+        : null
+  if (!source) {
+    return
+  }
+
+  const context = getNotificationContext(worktreeId)
+  void dispatchNotification(notificationStore, {
+    source,
+    worktreeId,
+    repoLabel: context.repoLabel,
+    worktreeLabel: context.worktreeLabel,
+    terminalTitle: formatAgentLabel(payload.agentType),
+    detail: buildAgentHookNotificationDetail(payload),
+    isActiveWorktree: context.isActiveWorktree
+  }).catch((err) => {
+    console.warn('[notifications] Failed to dispatch agent hook notification:', err)
+  })
+}
+
+function getNotificationContext(worktreeId: string | undefined): {
+  repoLabel?: string
+  worktreeLabel?: string
+  isActiveWorktree?: boolean
+} {
+  const notificationStore = store
+  if (!notificationStore || !worktreeId) {
+    return {}
+  }
+
+  const separator = worktreeId.indexOf('::')
+  const repoId = separator === -1 ? null : worktreeId.slice(0, separator)
+  const worktreePath = separator === -1 ? worktreeId : worktreeId.slice(separator + 2)
+  const repo = repoId ? notificationStore.getRepo(repoId) : undefined
+  const meta = notificationStore.getWorktreeMeta(worktreeId)
+  return {
+    repoLabel: repo?.displayName,
+    worktreeLabel: meta?.displayName || basename(worktreePath) || worktreeId,
+    isActiveWorktree: notificationStore.getUI().lastActiveWorktreeId === worktreeId
+  }
+}
+
+function buildAgentHookNotificationDetail(payload: ParsedAgentStatusPayload): string {
+  const agent = formatAgentLabel(payload.agentType)
+  if (payload.state === 'blocked' || payload.state === 'waiting') {
+    if (payload.toolName) {
+      return `${agent} needs input for ${payload.toolName}`
+    }
+    if (payload.prompt) {
+      return `${agent} is waiting on ${truncateForNotification(payload.prompt)}`
+    }
+    return `${agent} is waiting for input`
+  }
+
+  if (payload.lastAssistantMessage) {
+    return truncateForNotification(payload.lastAssistantMessage)
+  }
+  if (payload.prompt) {
+    return `${agent} finished ${truncateForNotification(payload.prompt)}`
+  }
+  return `${agent} finished working`
+}
+
+function formatAgentLabel(agentType: string | undefined): string {
+  if (!agentType || agentType === 'unknown') {
+    return 'Agent'
+  }
+  return agentType.charAt(0).toUpperCase() + agentType.slice(1)
+}
+
+function truncateForNotification(value: string): string {
+  const normalized = value.replace(/\s+/g, ' ').trim()
+  return normalized.length > 120 ? `${normalized.slice(0, 117)}...` : normalized
+}
+
 // Why: Pi-style persistent spinner — cursor-agent re-emits its own
 // "Cursor Agent" OSC title on every internal redraw, so a single synthesized
 // "⠋ Cursor Agent" frame gets silently overwritten in the renderer within
@@ -244,12 +342,14 @@ const cursorSpinnerByPaneKey = new Map<
   string,
   { timer: ReturnType<typeof setInterval>; frame: number }
 >()
+const lastNotifiedAgentHookStateByPaneKey = new Map<string, AgentStatusState>()
 
 // Why: on PTY teardown the paneKey→ptyId mapping is dropped, so the spinner
 // interval would keep firing but sendCursorTitle would no-op forever. Stop
 // the interval explicitly so the process doesn't carry a timer per dead pane.
 registerPaneKeyTeardownListener((paneKey) => {
   stopCursorSpinner(paneKey)
+  lastNotifiedAgentHookStateByPaneKey.delete(paneKey)
 })
 
 function sendCursorTitle(ptyId: string, data: string): void {

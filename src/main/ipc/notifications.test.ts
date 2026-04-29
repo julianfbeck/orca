@@ -77,12 +77,16 @@ describe('registerNotificationHandlers', () => {
     getAllWindowsMock.mockReturnValue([])
   })
 
-  function getDispatchHandler(): (event: unknown, args: unknown) => unknown {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function getDispatchHandler(): (event: unknown, args: unknown) => Promise<unknown> {
     const call = handleMock.mock.calls.find((c: unknown[]) => c[0] === 'notifications:dispatch')
     if (!call) {
       throw new Error('notifications:dispatch handler not registered')
     }
-    return call[1] as (event: unknown, args: unknown) => unknown
+    return call[1] as (event: unknown, args: unknown) => Promise<unknown>
   }
 
   it('registers the IPC handler', () => {
@@ -101,7 +105,7 @@ describe('registerNotificationHandlers', () => {
     expect(handleMock).toHaveBeenCalledWith('notifications:dispatch', expect.any(Function))
   })
 
-  it('suppresses notifications when disabled in settings', () => {
+  it('suppresses notifications when disabled in settings', async () => {
     registerNotificationHandlers({
       getSettings: () => ({
         notifications: {
@@ -114,14 +118,14 @@ describe('registerNotificationHandlers', () => {
     } as never)
 
     const handler = getDispatchHandler()
-    expect(handler({}, { source: 'agent-task-complete' })).toEqual({
+    await expect(handler({}, { source: 'agent-task-complete' })).resolves.toEqual({
       delivered: false,
       reason: 'disabled'
     })
     expect(notificationCtorMock).not.toHaveBeenCalled()
   })
 
-  it('suppresses active-worktree notifications while Orca is focused', () => {
+  it('suppresses active-worktree notifications while Orca is focused', async () => {
     getAllWindowsMock.mockReturnValue([
       {
         isDestroyed: () => false,
@@ -141,14 +145,16 @@ describe('registerNotificationHandlers', () => {
     } as never)
 
     const handler = getDispatchHandler()
-    expect(handler({}, { source: 'agent-task-complete', isActiveWorktree: true })).toEqual({
+    await expect(
+      handler({}, { source: 'agent-task-complete', isActiveWorktree: true })
+    ).resolves.toEqual({
       delivered: false,
       reason: 'suppressed-focus'
     })
     expect(notificationCtorMock).not.toHaveBeenCalled()
   })
 
-  it('delivers a notification when the event is allowed', () => {
+  it('delivers a notification when the event is allowed', async () => {
     registerNotificationHandlers({
       getSettings: () => ({
         notifications: {
@@ -161,9 +167,9 @@ describe('registerNotificationHandlers', () => {
     } as never)
 
     const handler = getDispatchHandler()
-    expect(
+    await expect(
       handler({}, { source: 'agent-task-complete', repoLabel: 'orca', worktreeLabel: 'feat/notis' })
-    ).toEqual({ delivered: true })
+    ).resolves.toEqual({ delivered: true })
     expect(notificationCtorMock).toHaveBeenCalledWith({
       title: 'Task complete in feat/notis',
       body: 'orca'
@@ -171,7 +177,7 @@ describe('registerNotificationHandlers', () => {
     expect(notificationShowMock).toHaveBeenCalledTimes(1)
   })
 
-  it('returns source-disabled when the specific source toggle is off', () => {
+  it('returns source-disabled when the specific source toggle is off', async () => {
     registerNotificationHandlers({
       getSettings: () => ({
         notifications: {
@@ -184,13 +190,13 @@ describe('registerNotificationHandlers', () => {
     } as never)
 
     const handler = getDispatchHandler()
-    expect(handler({}, { source: 'agent-task-complete' })).toEqual({
+    await expect(handler({}, { source: 'agent-task-complete' })).resolves.toEqual({
       delivered: false,
       reason: 'source-disabled'
     })
   })
 
-  it('deduplicates repeated notifications for the same worktree', () => {
+  it('deduplicates repeated notifications for the same worktree', async () => {
     registerNotificationHandlers({
       getSettings: () => ({
         notifications: {
@@ -203,23 +209,29 @@ describe('registerNotificationHandlers', () => {
     } as never)
 
     const handler = getDispatchHandler()
-    expect(handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })).toEqual({
+    await expect(
+      handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })
+    ).resolves.toEqual({
       delivered: true
     })
-    expect(handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })).toEqual({
+    await expect(
+      handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })
+    ).resolves.toEqual({
       delivered: false,
       reason: 'cooldown'
     })
 
     vi.advanceTimersByTime(5001)
 
-    expect(handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })).toEqual({
+    await expect(
+      handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })
+    ).resolves.toEqual({
       delivered: true
     })
     expect(notificationShowMock).toHaveBeenCalledTimes(2)
   })
 
-  it('deduplicates agent-task-complete and terminal-bell for the same worktree', () => {
+  it('deduplicates agent-task-complete and terminal-bell for the same worktree', async () => {
     registerNotificationHandlers({
       getSettings: () => ({
         notifications: {
@@ -233,14 +245,64 @@ describe('registerNotificationHandlers', () => {
 
     const handler = getDispatchHandler()
 
-    expect(handler({}, { source: 'agent-task-complete', worktreeId: 'repo::wt1' })).toEqual({
+    await expect(
+      handler({}, { source: 'agent-task-complete', worktreeId: 'repo::wt1' })
+    ).resolves.toEqual({
       delivered: true
     })
-    expect(handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })).toEqual({
+    await expect(
+      handler({}, { source: 'terminal-bell', worktreeId: 'repo::wt1' })
+    ).resolves.toEqual({
       delivered: false,
       reason: 'cooldown'
     })
     expect(notificationShowMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends external notifications to Telegram and Pushover', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+
+    registerNotificationHandlers({
+      getSettings: () => ({
+        notifications: {
+          enabled: false,
+          agentTaskComplete: true,
+          agentNeedsInput: true,
+          terminalBell: false,
+          suppressWhenFocused: false,
+          externalEnabled: true,
+          externalTaskComplete: true,
+          externalNeedsInput: true,
+          telegramEnabled: true,
+          telegramBotToken: 'telegram-token',
+          telegramChatId: '12345',
+          pushoverEnabled: true,
+          pushoverAppToken: 'pushover-app',
+          pushoverUserKey: 'pushover-user'
+        }
+      })
+    } as never)
+
+    const handler = getDispatchHandler()
+    await expect(
+      handler(
+        {},
+        {
+          source: 'agent-needs-input',
+          repoLabel: 'orca',
+          worktreeLabel: 'notifications',
+          detail: 'Codex needs input'
+        }
+      )
+    ).resolves.toEqual({ delivered: true })
+
+    expect(notificationCtorMock).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://api.telegram.org/bottelegram-token/sendMessage'
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://api.pushover.net/1/messages.json')
   })
 })
 
